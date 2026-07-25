@@ -1,0 +1,351 @@
+/* Home screen, mode picker, brawler picker and the result screen. */
+
+const UI = {
+  brawler: BRAWLERS[0].id,
+  mode: 'gem',
+  map: null,
+
+  init() {
+    Ranked.load();
+    this._buildBrawlers();
+    this._buildModes();
+    this._rollMap();
+    this._refreshHome();
+
+    on('play', () => this.startMatch());
+    on('again', () => this.startMatch());
+    on('pick-brawler', () => this.show('brawlers'));
+    on('pick-mode', () => this.show('modes'));
+    on('brawlers-back', () => this.show('home'));
+    on('modes-back', () => this.show('home'));
+    on('result-home', () => { Game.state = 'menu'; this.show('home'); });
+
+    on('mode-card', () => this.show('modes'));
+
+    const aa = document.getElementById('autoaim');
+    const paintAA = () => aa.classList.toggle('on', Input.autoAim);
+    aa.addEventListener('click', () => { Input.autoAim = !Input.autoAim; paintAA(); });
+    paintAA();
+
+    for (const el of document.querySelectorAll('.diff-rail')) {
+      el.addEventListener('click', () => {
+        for (const d of document.querySelectorAll('.diff-rail')) d.classList.remove('active');
+        el.classList.add('active');
+        Game.difficulty = el.dataset.diff;
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (e.target && e.target.tagName === 'INPUT') return;
+      if (k === 'm') {
+        const muted = Sfx.toggle();
+        document.getElementById('muted').textContent = muted ? 'Sound: off (M)' : 'Sound: on (M)';
+      }
+      if (k === 't') {
+        Input.autoAim = !Input.autoAim;
+        document.getElementById('autoaim').classList.toggle('on', Input.autoAim);
+      }
+      if ((k === 'p' || k === 'escape') && Game.state === 'playing') {
+        Game.paused = !Game.paused;
+        document.getElementById('paused').classList.toggle('hidden', !Game.paused);
+      }
+    });
+  },
+
+  show(which) {
+    for (const id of ['home', 'brawlers', 'modes', 'result', 'paused']) {
+      document.getElementById(id).classList.toggle('hidden', id !== which);
+    }
+    if (which === 'home') this._refreshHome();
+  },
+
+  /* ---------------- home ---------------- */
+
+  /* Ranked rolls its underlying mode at kick-off, so show it as such. */
+  _modeCard() {
+    return this.mode === 'ranked' ? RANKED_CARD : MODES[this.mode];
+  },
+
+  _rollMap() {
+    const id = this.mode === 'ranked' ? pick(MODE_LIST).id : this.mode;
+    this.rolled = id;
+    this.map = pick(mapsFor(id));
+  },
+
+  _refreshHome() {
+    const def = BRAWLER_BY_ID[this.brawler];
+    const card = this._modeCard();
+
+    paintPortrait(document.getElementById('home-portrait'), def, 1.5);
+    paintPortrait(document.getElementById('rail-portrait'), def, 0.85);
+    document.getElementById('home-brawler-name').textContent = def.name;
+    const cls = document.getElementById('home-brawler-class');
+    cls.textContent = CLASSES[def.cls];
+    cls.style.color = def.color;
+
+    document.getElementById('home-mode-name').textContent = card.name;
+    document.getElementById('mode-tag').textContent = card.tag;
+    document.getElementById('home-map-name').textContent =
+      this.mode === 'ranked' ? `${MODES[this.rolled].name} · ${this.map.name}` : this.map.name;
+    paintModeIcon(document.getElementById('home-mode-icon'), card);
+    paintModeIcon(document.getElementById('rail-mode'), card);
+
+    // Rank plate.
+    const tier = Ranked.tier();
+    const badge = document.getElementById('rank-badge');
+    const bctx = badge.getContext('2d');
+    bctx.clearRect(0, 0, badge.width, badge.height);
+    bctx.save();
+    bctx.translate(badge.width / 2, badge.height / 2);
+    drawRankBadge(bctx, 46, tier);
+    bctx.restore();
+    document.getElementById('rank-name').textContent = tier.name;
+    document.getElementById('rank-name').style.color = tier.glow;
+    document.getElementById('rank-fill').style.width = `${Math.round(Ranked.progress() * 100)}%`;
+    const next = Ranked.nextAt();
+    document.getElementById('rank-elo').textContent =
+      next == null ? `${Ranked.elo} trophies` : `${Ranked.elo} / ${next} trophies`;
+    document.getElementById('stat-record').textContent =
+      `${Ranked.won}W · ${Math.max(0, Ranked.played - Ranked.won)}L`;
+    document.getElementById('stat-best').textContent = `Best ${Ranked.best}`;
+  },
+
+  /* ---------------- pickers ---------------- */
+
+  _buildBrawlers() {
+    const grid = document.getElementById('brawler-grid');
+    grid.innerHTML = '';
+    for (const b of BRAWLERS) {
+      const card = document.createElement('button');
+      card.className = 'card brawler' + (b.id === this.brawler ? ' active' : '');
+      card.dataset.id = b.id;
+      card.innerHTML = `
+        <canvas class="portrait" width="150" height="150"></canvas>
+        <div class="cname">${b.name}</div>
+        <div class="ccls" style="color:${b.color}">${CLASSES[b.cls]}</div>
+        <div class="cblurb">${b.blurb}</div>
+        <div class="cstats">
+          <span><i style="background:#34d399"></i>${b.hp}</span>
+          <span><i style="background:#f97316"></i>${dmgLabel(b.attack)}</span>
+          <span><i style="background:#60a5fa"></i>${Math.round(specRange(b.attack))}</span>
+        </div>
+        <div class="ctip">${b.tip}</div>`;
+      card.addEventListener('click', () => {
+        this.brawler = b.id;
+        for (const el of grid.children) el.classList.toggle('active', el.dataset.id === b.id);
+        Sfx.resume();
+        Sfx.play('tick');
+        setTimeout(() => this.show('home'), 140);
+      });
+      grid.appendChild(card);
+      paintPortrait(card.querySelector('.portrait'), b, 1);
+    }
+  },
+
+  _buildModes() {
+    const list = document.getElementById('mode-list');
+    list.innerHTML = '';
+    for (const m of PICKER_MODES) {
+      const card = document.createElement('button');
+      card.className = 'card mode' + (m.id === 'ranked' ? ' ranked' : '') + (m.id === this.mode ? ' active' : '');
+      card.dataset.id = m.id;
+      const maps = m.id === 'ranked' ? null : mapsFor(m.id).map((x) => x.name).join(' · ');
+      card.innerHTML = `
+        <canvas class="modeicon" width="96" height="96"></canvas>
+        <div class="mbody">
+          <div class="cname">${m.name} <em>${m.tag}</em></div>
+          <div class="cblurb">${m.blurb}</div>
+          ${maps ? `<div class="cmaps">${maps}</div>` : ''}
+        </div>`;
+      card.addEventListener('click', () => {
+        this.mode = m.id;
+        this._rollMap();
+        for (const el of list.children) el.classList.toggle('active', el.dataset.id === m.id);
+        Sfx.resume();
+        Sfx.play('tick');
+        setTimeout(() => this.show('home'), 140);
+      });
+      list.appendChild(card);
+      paintModeIcon(card.querySelector('.modeicon'), m);
+    }
+  },
+
+  startMatch() {
+    for (const id of ['home', 'brawlers', 'modes', 'result', 'paused']) {
+      document.getElementById(id).classList.add('hidden');
+    }
+    this._rollMap();
+    Game.start(this.brawler, this.rolled, Game.difficulty, {
+      ranked: this.mode === 'ranked',
+      map: this.map,
+    });
+  },
+
+  showResult(winner) {
+    this.show('result');
+    const title = document.getElementById('result-title');
+    if (winner === Game.playerTeam) { title.textContent = 'VICTORY'; title.className = 'win'; }
+    else if (winner === -1) { title.textContent = 'DRAW'; title.className = 'draw'; }
+    else { title.textContent = 'DEFEAT'; title.className = 'lose'; }
+
+    const s = Game.mode.score ? Game.mode.score(Game) : ['0', '0'];
+    document.getElementById('result-sub').textContent =
+      `${Game.mode.name} · ${Game.mapDef ? Game.mapDef.name + ' · ' : ''}` +
+      `${s[Game.playerTeam]} — ${s[1 - Game.playerTeam]}`;
+
+    // Ranked settlement.
+    const box = document.getElementById('rank-result');
+    box.classList.toggle('hidden', !Game.rankResult);
+    if (Game.rankResult) {
+      const r = Game.rankResult;
+      const d = document.getElementById('result-delta');
+      d.textContent = `${r.delta >= 0 ? '+' : ''}${r.delta}`;
+      d.className = 'delta' + (r.delta < 0 ? ' down' : '');
+      document.getElementById('result-tier').textContent =
+        r.promoted ? `Promoted to ${r.tier.name}!`
+          : r.demoted ? `Dropped to ${r.tier.name}`
+            : `${r.tier.name} · ${Ranked.elo} trophies`;
+      document.getElementById('result-fill').style.width = `${Math.round(Ranked.progress() * 100)}%`;
+      const rb = document.getElementById('result-badge');
+      const rc = rb.getContext('2d');
+      rc.clearRect(0, 0, rb.width, rb.height);
+      rc.save();
+      rc.translate(rb.width / 2, rb.height / 2);
+      drawRankBadge(rc, 44, r.tier);
+      rc.restore();
+    }
+
+    const rows = Game.brawlers
+      .slice()
+      .sort((a, b) => (b.kills - a.kills) || (b.deaths - a.deaths))
+      .map((b) => `
+        <tr class="${b.team === Game.playerTeam ? 'ally' : 'enemy'}">
+          <td>${b.name === 'You' ? '<b>You</b>' : b.name}</td>
+          <td>${b.def.name}</td>
+          <td>${b.kills}</td>
+          <td>${b.deaths}</td>
+        </tr>`).join('');
+    document.getElementById('scoreboard').innerHTML =
+      `<tr><th>Player</th><th>Brawler</th><th>K</th><th>D</th></tr>${rows}`;
+  },
+};
+
+/* Damage readout for a kit, whatever shape its attack takes. */
+function dmgLabel(a) {
+  if (!a) return '—';
+  if (a.emit === 'alternate') return a.parts.map((x) => x.damage || 0).join(' / ');
+  if (a.emit === 'beam') return `${a.dps}/s`;
+  const n = a.count > 1 ? `×${a.count}` : '';
+  return `${a.damage || 0}${n}`;
+}
+
+function on(id, fn) {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', fn);
+}
+
+/* Draw a brawler into a menu canvas using the same art the game uses. */
+function paintPortrait(canvas, def, zoom) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const scale = (w / 96) * (zoom || 1);
+  ctx.save();
+  ctx.translate(w / 2, h * 0.66);
+  ctx.scale(scale, scale);
+  // Ground disc so the character is not floating.
+  ctx.fillStyle = 'rgba(0,0,0,.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 20, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const stub = {
+    def, radius: 22, angle: 0.25, vx: 0, vy: 0, id: 3,
+    x: 0, y: 0,
+  };
+  Sprites.drawBrawler(ctx, stub, 0.6);
+  ctx.restore();
+}
+
+/* Mode icons, drawn rather than shipped as images. */
+function paintModeIcon(canvas, mode) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  const s = w / 96;
+  ctx.scale(s, s);
+
+  switch (mode.icon) {
+    case 'gem':
+      Sprites.gem(ctx, 30);
+      break;
+    case 'ball':
+      Sprites.ball(ctx, 30, 0);
+      break;
+    case 'star': {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const r = i % 2 ? 14 : 32;
+        const px = Math.cos(a) * r, py = Math.sin(a) * r;
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+      ctx.strokeStyle = '#3b1f14';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      break;
+    }
+    case 'safe': {
+      ctx.fillStyle = '#64748b';
+      ctx.strokeStyle = '#3b1f14';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.rect(-28, -24, 56, 48);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e5e7eb';
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'rank': {
+      drawRankBadge(ctx, 34, Ranked.tier());
+      break;
+    }
+    case 'skull': {
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#3b1f14';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -4, 26, Math.PI, 0);
+      ctx.rect(-26, -4, 52, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3b1f14';
+      ctx.beginPath();
+      ctx.arc(-11, -2, 7, 0, Math.PI * 2);
+      ctx.arc(11, -2, 7, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+window.addEventListener('load', () => {
+  const canvas = document.getElementById('game');
+  Renderer.init(canvas);
+  Input.init(canvas);
+  UI.init();
+  Game._last = performance.now();
+  requestAnimationFrame((t) => Game.frame(t));
+});

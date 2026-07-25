@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Scrap Stars — 3v3 Arena Brawler</title>
+<meta name="description" content="Scrap Stars — a 3v3 top-down arena brawler in the browser. Thirteen brawlers, six modes, ranked play from Bronze to Master." />
+<meta property="og:title" content="Scrap Stars — 3v3 Arena Brawler" />
+<meta property="og:description" content="A browser 3v3 brawler: ranked ladder, six modes, thirteen brawlers, momentum movement." />
+<meta property="og:type" content="website" />
+<meta name="theme-color" content="#2a1b52" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💥</text></svg>" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- Home -->
+<div id="home" class="overlay home-screen">
+
+  <!-- top bar -->
+  <div class="topbar">
+    <div class="plate rankplate">
+      <canvas id="rank-badge" width="120" height="120"></canvas>
+      <div class="plate-body">
+        <div id="rank-name" class="plate-title">Bronze</div>
+        <div class="bar"><span id="rank-fill"></span></div>
+        <div id="rank-elo" class="plate-sub">0 trophies</div>
+      </div>
+    </div>
+
+    <div class="topright">
+      <div class="pill"><i class="dot win"></i><span id="stat-record">0W · 0L</span></div>
+      <div class="pill"><i class="dot best"></i><span id="stat-best">Best 0</span></div>
+    </div>
+  </div>
+
+  <!-- left rail -->
+  <nav class="rail left">
+    <button id="pick-brawler" class="railbtn">
+      <canvas id="rail-portrait" width="120" height="120"></canvas>
+      <span class="raillabel">BRAWLERS</span>
+    </button>
+    <button id="pick-mode" class="railbtn">
+      <canvas id="rail-mode" width="120" height="120"></canvas>
+      <span class="raillabel">MODES</span>
+    </button>
+  </nav>
+
+  <!-- centre stage -->
+  <div class="stage">
+    <h1 class="logo"><span>SCRAP</span><em>STARS</em></h1>
+    <canvas id="home-portrait" class="hero" width="360" height="360"></canvas>
+    <div id="home-brawler-name" class="heroname">Shelly</div>
+    <div id="home-brawler-class" class="heroclass">Damage Dealer</div>
+  </div>
+
+  <!-- right rail -->
+  <nav class="rail right">
+    <button class="railbtn diff-rail" data-diff="easy"><span class="raillabel">EASY</span></button>
+    <button class="railbtn diff-rail active" data-diff="normal"><span class="raillabel">NORMAL</span></button>
+    <button class="railbtn diff-rail" data-diff="hard"><span class="raillabel">HARD</span></button>
+    <button id="autoaim" class="railbtn on"><span class="raillabel">AUTO-AIM</span></button>
+  </nav>
+
+  <!-- bottom bar -->
+  <div class="bottombar">
+    <button id="mode-card" class="modecard">
+      <canvas id="home-mode-icon" width="110" height="110"></canvas>
+      <div class="modebody">
+        <div id="home-mode-name" class="modename">Gem Grab</div>
+        <div id="home-map-name" class="mapname">Hard Rock Mine</div>
+      </div>
+      <span id="mode-tag" class="modetag">3v3</span>
+    </button>
+    <button id="play" class="play">PLAY</button>
+  </div>
+
+  <p class="keys">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>Mouse</kbd> aim ·
+    <kbd>Click</kbd> shoot · <kbd>E</kbd> quick · <kbd>Space</kbd> Super ·
+    <kbd>Q</kbd> Hyper · <kbd>T</kbd> auto-aim
+  </p>
+</div>
+
+<!-- Brawler picker -->
+<div id="brawlers" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheethead">
+      <h2>Brawlers</h2>
+      <button id="brawlers-back" class="ghost">Back</button>
+    </div>
+    <div id="brawler-grid" class="grid"></div>
+  </div>
+</div>
+
+<!-- Mode picker -->
+<div id="modes" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheethead">
+      <h2>Game modes</h2>
+      <button id="modes-back" class="ghost">Back</button>
+    </div>
+    <div id="mode-list" class="modelist"></div>
+  </div>
+</div>
+
+<!-- Result -->
+<div id="result" class="overlay hidden">
+  <div class="sheet narrow">
+    <h2 id="result-title">Victory</h2>
+    <p id="result-sub" class="sub"></p>
+    <div id="rank-result" class="rankresult hidden">
+      <canvas id="result-badge" width="110" height="110"></canvas>
+      <div>
+        <div id="result-delta" class="delta">+0</div>
+        <div id="result-tier" class="plate-sub">Bronze</div>
+        <div class="bar wide"><span id="result-fill"></span></div>
+      </div>
+    </div>
+    <table id="scoreboard"></table>
+    <div class="row buttons">
+      <button id="again" class="play small">PLAY AGAIN</button>
+      <button id="result-home" class="ghost">HOME</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="paused" class="overlay hidden soft">
+  <div class="sheet narrow">
+    <h2>Paused</h2>
+    <p class="sub">Press <kbd>P</kbd> to resume</p>
+  </div>
+</div>
+
+<div id="rotate" class="rotate">
+  <div class="rotate-inner">
+    <div class="phone"></div>
+    <p>Turn your phone sideways</p>
+    <span>Scrap Stars plays in landscape</span>
+  </div>
+</div>
+
+<div id="muted" class="corner-note">Sound: on (M)</div>
+
+<script src="js/config.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/map.js"></script>
+<script src="js/ranks.js"></script>
+<script src="js/roster.js"></script>
+<script src="js/aim.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/abilities.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/modes.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/input.js"></script>
+<script src="js/render.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
